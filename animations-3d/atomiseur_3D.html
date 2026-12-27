@@ -1,0 +1,102 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atomiseur en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+.snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}.snap{display:block}}
+</style></head><body>
+<h1>L’atomiseur en 3D (séchage par pulvérisation)</h1>
+<div><span class="d" style="background:#e65100"></span>Air chaud<span class="d" style="background:#1e88e5"></span>Gouttes de liquide<span class="d" style="background:#c9a227"></span>Poudre<span class="d" style="background:#90a4ae"></span>Air humide</div>
+<div class="no"><p style="margin:.4em 0"><b>Choisis le modèle :</b></p><button id="mc">Co-courant</button><button id="mx">Contre-courant</button></div>
+<p style="margin:.3em 0;font-weight:bold" id="titre"></p>
+<canvas id="c" width="900" height="760"></canvas><img id="snap" class="snap" alt="Schéma de l’atomiseur">
+<p style="font-size:.9rem;margin:.4em 0"><b>1</b> Bac d’alimentation et pompe · <b>2</b> Ventilateur et batterie de chauffage · <b>3</b> Buse de pulvérisation · <b>4</b> Chambre de séchage · <b>5</b> Cyclone · <b>6</b> Récupération des poudres (chambre et cyclone) · <b>7</b> Sortie d’air humide</p>
+<div class="v" style="grid-template-columns:1fr 1fr"><div>Air à l’entrée<b id="te"></b></div><div>Air à la sortie<b id="ts"></b></div><div>Taille des gouttes<b id="ta"></b></div><div>Humidité de la poudre<b id="hu"></b></div><div style="grid-column:1/3">Température subie par la poudre sèche<b id="tpd"></b></div></div>
+<div class="no"><label>Température de l’air d’entrée : <b id="at"></b><input id="a" type="range" min="140" max="220" value="180"></label>
+<label>Débit de liquide : <b id="qt"></b><input id="q" type="range" min="1" max="10" value="5"></label>
+<label>Pression à la buse : <b id="nt"></b><input id="n" type="range" min="1" max="10" value="6"></label>
+<p id="msg"></p>
+<button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<h2>Zoom : de la goutte au grain de poudre</h2>
+<canvas id="z" width="720" height="250"></canvas><img id="snapz" class="snap" alt="Séchage d’une goutte">
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li>L’atomiseur transforme un <b>liquide</b> (lait, café, jus) en <b>poudre</b>.</li>
+<li>La pulvérisation en fines gouttes crée une très grande <b>surface d’échange</b> : le séchage dure quelques secondes.</li>
+<li><b>Convection</b> : l’air chaud donne sa chaleur aux gouttes et emporte la vapeur.</li>
+<li><b>Co-courant</b> : l’air le plus chaud rencontre les gouttes humides, que l’évaporation refroidit. La poudre sort avec l’air refroidi. Adapté aux produits sensibles (lait).</li>
+<li><b>Contre-courant</b> : la poudre déjà sèche croise l’air le plus chaud. Meilleure utilisation de la chaleur, mais réservé aux produits qui la supportent.</li>
+<li>La température de <b>sortie</b> est le repère de conduite : trop basse, poudre humide et collante ; trop haute, produit abîmé.</li>
+<li>Le <b>cyclone</b> sépare la poudre de l’air.</li>
+<li>Sécurité : poussières combustibles (risque d’explosion, zone ATEX) et surfaces chaudes.</li>
+</ul>
+<p><small>Schéma de principe, pas à l’échelle. Valeurs fictives.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),z=document.getElementById('z').getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.2,rx=.2,run=true,drag=null,t=0,TA=180,Q=5,N=6,TS=90,H=4,co=true;
+function pr(x,y,zz){let U=x*Math.cos(ry)+zz*Math.sin(ry),Z=-x*Math.sin(ry)+zz*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=1400/(1400+Z);return[420+U*k,380+Y*k,Z,k]}
+function line(P,col,w){g.beginPath();P.forEach((p,i)=>{let q=pr(p[0],p[1],p[2]||0);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function dot(x,y,zz,r,col){let q=pr(x,y,zz);g.beginPath();g.arc(q[0],q[1],r*q[3],0,7);g.fillStyle=col;g.fill()}
+function label(s,x,y,col){let q=pr(x,y,0);g.font='bold 32px system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,q[0],q[1]);g.fillStyle=col||'#12263a';g.fillText(s,q[0],q[1])}
+function path(P,f){let n=P.length-1,i=Math.min(n-1,Math.floor(f*n)),u=f*n-i;return[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u]}
+const R=Math.random;let drops=[];const air=[];for(let i=0;i<90;i++)air.push({f:R(),a:R()*6.28,d:.3+.7*R()});
+const rad=y=>y<20?150:150-132*(y-20)/180;
+function ring(y,r,col,w){let P=[];for(let i=0;i<=36;i++){let u=i/36*6.2832;P.push([r*Math.cos(u),y,r*Math.sin(u)])}line(P,col,w)}
+const AIRX=[[-390,70],[-270,70],[-145,30]],AIRC=[[-390,-270],[-260,-270],[-60,-270],[-25,-210]],LIQ=[[-330,170],[-330,215],[-240,215],[-200,215],[-200,-310],[0,-310],[0,-205]],DUCTX=[[80,-215],[80,-260],[240,-260],[240,-95],[280,-95]],DUCTC=[[62,100],[240,100],[240,-95],[280,-95]],EXH=[[300,-105],[300,-330],[420,-330]],POW=[[0,200],[0,250]];
+const AIR=()=>co?AIRC:AIRX,DUCT=()=>co?DUCTC:DUCTX;
+function step(){t++;TS=TA-12-Q*14;H=Math.max(2,Math.min(12,4+(90-TS)*.2+(6-N)*.35));
+ if(t%2==0)for(let i=0;i<1+Q/4;i++)drops.push({a:R()*6.28,sp:.5+R()*.5,f:0,fine:R()<.15+N*.02});
+ drops.forEach(d=>d.f+=.0045+(10-N)*.0001);drops=drops.filter(d=>d.f<1);
+ air.forEach(p=>p.f=(p.f+.004)%1)}
+function dropPos(d){const sw=(30+11*N)*d.sp;
+ if(!d.fine){ // tombe à contre-courant jusqu'au bas du cône
+  if(d.f<.8){const u=d.f/.8,y=-190+390*u,r=Math.min(rad(y)-8,sw*Math.sin(Math.min(1,u*2.5)*1.57)),a=d.a+u*4;return[r*Math.cos(a),y,r*Math.sin(a),u]}
+  const q=path(POW,(d.f-.8)/.2);return[q[0],q[1],0,1]}
+ // fine particule : entraînée par l'air vers le cyclone
+ if(co&&d.f<.45){const u=d.f/.45,y=-190+290*u,r=Math.min(rad(y)-8,sw*Math.sin(u*2))*(1-u*u),a=d.a+u*4;return[r*Math.cos(a)+62*u*u,y,r*Math.sin(a),u]}
+ if(d.f<.45){const u=d.f/.45,y=-190+90*Math.sin(u*3.1416),r=sw*.8*Math.sin(u*2.4),x=r*Math.cos(d.a),w=Math.max(0,(u-.6)/.4);return[x+(80-x)*w,y+(-215-y)*w,r*Math.sin(d.a)*(1-w),u]}
+ if(d.f<.65){const q=path(DUCT(),(d.f-.45)/.2);return[q[0],q[1],0,1]}
+ const u=(d.f-.65)/.35,r=45*(1-u*.85);return[300+r*Math.cos(u*22+d.a),-80+320*u,r*Math.sin(u*22+d.a)*(u<.8?1:0),1]}
+function draw(){g.clearRect(0,0,900,760);
+ line(AIR(),'#cfd8dc',32);line(LIQ,'#bbdefb',8);line(DUCT(),'#cfd8dc',20);line(POW,'#cfd8dc',16);line(EXH,'#cfd8dc',24);
+ line([[255,-110],[345,-110],[345,-20],[310,150],[290,150],[255,-20],[255,-110]],'#455a64',3);
+ line([[265,170],[265,260],[335,260],[335,170]],'#455a64',4);line([[-40,255],[-40,315],[40,315],[40,255]],'#455a64',4);for(let y=300;y>275;y-=8)line([[-35,y],[35,y]],'#c9a227',9);for(let y=245;y>215;y-=8)line([[270,y],[330,y]],'#c9a227',9);line([[300,150],[300,170]],'#455a64',6);
+ line([[-370,120],[-370,190],[-290,190],[-290,120]],'#455a64',4);for(let y=145;y<188;y+=8)line([[-366,y],[-294,y]],'#90caf9',8);
+ const items=[];
+ drops.forEach(d=>{const[x,y,zz,u]=dropPos(d),s=(11-N)*.7+3;items.push({p:[x,y,zz],r:u<.6?s*(1-u*.6):4,col:u<.35?'#1e88e5':u<.6?'#8d9e6a':'#c9a227'})});
+ air.forEach(p=>{let q,col;if(p.f<.25){const a=path(AIR(),p.f/.25);q=[a[0],a[1],0];col='#e65100'}else if(p.f<.65){const u=(p.f-.25)/.4,y=co?-205+305*u:40-255*u,w=Math.max(0,(u-.75)/.25),r=(rad(y)-10)*p.d;q=[r*Math.cos(p.a+u*3)*(1-w)+(co?62:80)*w,y,r*Math.sin(p.a+u*3)*(1-w)];col=u<.4?'#ff8a50':'#90a4ae'}else{const a=p.f<.82?path(DUCT(),(p.f-.65)/.17):path(EXH,(p.f-.82)/.18);q=[a[0],a[1],0];col='#90a4ae'}
+  items.push({p:q,r:4,col})});
+ items.forEach(o=>o.q=pr(...o.p));items.sort((a,b)=>b.q[2]-a.q[2]).forEach(o=>{g.beginPath();g.arc(o.q[0],o.q[1],o.r*o.q[3],0,7);g.fillStyle=o.col;g.fill()});
+ for(const y of[-205,-90,20])ring(y,150,'#607d8b',2);ring(200,18,'#455a64',3);
+ for(let i=0;i<12;i++){const u=i*.5236,C=Math.cos(u),S=Math.sin(u);line([[40*C,-225,40*S],[150*C,-205,150*S],[150*C,20,150*S],[18*C,200,18*S]],'rgba(70,90,110,.35)',2)}
+ // buse de pulvérisation
+ {const q=pr(0,-195,0);g.fillStyle='#263238';g.beginPath();g.moveTo(q[0]-16,q[1]-20);g.lineTo(q[0]+16,q[1]-20);g.lineTo(q[0]+5,q[1]+4);g.lineTo(q[0]-5,q[1]+4);g.fill()}
+ for(const k of[-1,1])line([[0,-190],[k*(20+7*N),-140]],'rgba(30,136,229,.5)',2);
+ for(const[x,y]of[[-330,240],co?[-260,-270]:[-280,70]]){dot(x,y-(y>0?25:0),0,24,'#455a64')}
+ line(co?[[-180,-295],[-160,-245],[-140,-295],[-120,-245],[-100,-295]]:[[-250,45],[-235,95],[-220,45],[-205,95]],'#e65100',6);
+ label('1',-330,285);label('2',co?-260:-270,co?-315:30);label('3',65,-225);label('4',-180,-40);label('5',375,-30);label('6',300,305);label('6',80,305);label('7',385,-290);
+ label('Air chaud',-300,co?-215:125,'#e65100');label('Poudre',385,240,'#8a6d00')}
+function zoom(){z.clearRect(0,0,720,250);z.textAlign='center';z.font='bold 24px system-ui';
+ const r=30+(10-N)*3;[['Goutte',110,r,'#1e88e5'],['Elle sèche',360,r*.8,'#8d9e6a'],['Grain de poudre',610,r*.6,'#c9a227']].forEach(([n,x,rr,col],i)=>{z.fillStyle=col;z.beginPath();z.arc(x,115,rr,0,7);z.fill();z.fillStyle='#12263a';z.fillText(n,x,215);
+  if(i<2){const m=(t%40)/40*14;z.fillStyle='#e65100';z.fillText('chaleur →',x-10+m,28);z.fillStyle='#1565c0';z.fillText('eau ↗',x+75,65-m)}})}
+function ui(){$('te').textContent=TA+' °C';$('ts').textContent=Math.round(TS)+' °C';$('ta').textContent=N<4?'grosses':N<8?'moyennes':'très fines';$('hu').textContent=H.toFixed(1).replace('.',',')+' %';
+ $('at').textContent=TA+' °C';$('tpd').textContent=co?'environ '+Math.round(TS-15)+' °C (air refroidi)':'environ '+Math.round(TA-55)+' °C (air très chaud)';
+ $('titre').textContent=co?'Co-courant : l’air chaud et les gouttes descendent ensemble.':'Contre-courant : les gouttes descendent, l’air chaud monte.';
+ $('mc').style.opacity=co?1:.45;$('mx').style.opacity=co?.45:1;$('qt').textContent=Q+' / 10';$('nt').textContent=N+' / 10';
+ $('msg').textContent=TS<75?'Sortie trop froide : poudre humide et collante. Baisser le débit ou augmenter la température.':TS>105?'Sortie trop chaude : risque d’abîmer le produit. Augmenter le débit ou baisser la température.':'Température de sortie correcte.'}
+function loop(){if(run)step();draw();zoom();ui();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry=Math.max(-1,Math.min(1,ry+(e.clientX-drag[0])*.006));rx=Math.max(-.2,Math.min(.8,rx-(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+$('a').oninput=$('q').oninput=$('n').oninput=()=>{TA=+$('a').value;Q=+$('q').value;N=+$('n').value};
+$('mc').onclick=()=>{co=true;drops=[]};$('mx').onclick=()=>{co=false;drops=[]};$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.2;rx=.2};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL();$('snapz').src=$('z').toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+for(let i=0;i<400;i++)step();loop();
+</script></body></html>

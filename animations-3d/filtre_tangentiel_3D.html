@@ -1,0 +1,85 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Filtration tangentielle en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+#snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}#snap{display:block}}
+</style></head><body>
+<h1>Filtration tangentielle : deux filtres en parallèle</h1>
+<div><span class="d" style="background:#1e88e5"></span>Liquide<span class="d" style="background:#8d6e63"></span>Particules retenues</div>
+<canvas id="c" width="900" height="660"></canvas><img id="snap" alt="Schéma de l’installation">
+<p style="font-size:.9rem;margin:.4em 0"><b>P1, P2</b> pompes en série · <b>V1</b> vanne de retour (dérivation) · <b>V2</b> vanne de régulation à l’entrée des filtres · <b>V3</b> vanne de régulation à la sortie · <b>Pe, Ps</b> manomètres entrée et sortie · <b>F1, F2</b> filtres · <b>TI</b> indicateur de température</p>
+<div class="v" style="grid-template-columns:1fr 1fr"><div>Pression entrée Pe<b id="pe"></b></div><div>Pression sortie Ps<b id="ps"></b></div><div style="border:2px solid #c62828">Perte de charge ΔP = Pe − Ps<b id="dp"></b></div><div>PTM<b id="ptm"></b></div><div>Débit d’entrée (2 filtres)<b id="qf"></b></div><div>Retour par V1<b id="qb"></b></div><div>Filtrat<b id="qp"></b></div><div style="border:2px solid #e65100">Température TI<b id="tp">27,0 °C</b></div></div>
+<div class="no">
+<label>Vanne de régulation V2, entrée : ouverture : <b id="at"></b><input id="a" type="range" min="20" max="100" value="80"></label>
+<label>Vanne de régulation V3, sortie : ouverture : <b id="bt"></b><input id="b" type="range" min="20" max="100" value="60"></label>
+<button id="rt">Remettre à 27 °C</button><button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li>Deux pompes en <b>série</b> : leurs pressions s’ajoutent.</li>
+<li>Au refoulement, une partie du liquide <b>revient au bac</b> (V1), l’autre va vers les filtres.</li>
+<li>Deux filtres en <b>parallèle</b> : le débit se partage, la surface filtrante est doublée.</li>
+<li>Fermer V3 fait monter Pe et Ps et diminue le débit de circulation.</li>
+<li><b>Perte de charge ΔP = Pe − Ps</b> : on la règle avec V2 et V3. Ouvrir davantage augmente le débit, donc ΔP. À débit égal, un ΔP qui monte signale un colmatage.</li>
+<li><b>Température (TI)</b> : l’énergie des pompes et les frottements échauffent le liquide qui recircule. Ici elle monte peu à peu, davantage si le débit dans les filtres est élevé. À surveiller pour le produit et la membrane ; un échangeur peut la refroidir.</li>
+<li><b>PTM = (Pe + Ps) / 2 − P filtrat</b> (ici P filtrat = 0 bar).</li>
+<li>Le rétentat retourne au bac d’alimentation, le filtrat va au bac de réception.</li>
+</ul>
+<p><small>Schéma de principe, pas à l’échelle. Les chiffres sont fictifs : ils montrent seulement le sens des variations.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.2,rx=.15,run=true,drag=null,t=0,Q=1,A=.8,B=.6,Pe=2,Ps=1,T=27;
+function pr(x,y,z){let X=x*Math.cos(ry)+z*Math.sin(ry),Z=-x*Math.sin(ry)+z*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=1400/(1400+Z);return[450+X*k,325+Y*k,Z,k]}
+function line(P,col,w){g.beginPath();P.forEach((p,i)=>{let q=pr(p[0],p[1],p[2]||0);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function path(P,f){let d=[],s=0;for(let i=1;i<P.length;i++){let l=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);d.push(l);s+=l}let x=f*s,i=0;while(i<d.length-1&&x>d[i])x-=d[i++];let u=x/d[i];return[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u]}
+function label(s,x,y,col){let q=pr(x,y,0);g.font='bold 30px system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,q[0],q[1]);g.fillStyle=col||'#12263a';g.fillText(s,q[0],q[1])}
+function dot(x,y,z,r,col){let q=pr(x,y,z);g.beginPath();g.arc(q[0],q[1],r*q[3],0,7);g.fillStyle=col;g.fill()}
+const FY=[-85,45],S=[-350,200],PIPES={
+ feed:[[-350,190],[-350,230],[-40,230],[-40,110]],
+ by:[[-40,110],[-290,110],[-290,150]],
+ up:[[-40,110],[-40,-20],[0,-20]],
+ i1:[[0,-20],[0,-85],[50,-85]],i2:[[0,-20],[0,45],[50,45]],
+ o1:[[250,-85],[300,-85],[300,-20]],o2:[[250,45],[300,45],[300,-20]],
+ ret:[[300,-20],[400,-20],[400,-200],[-385,-200],[-385,150]],
+ p1:[[215,-55],[215,-30],[270,-30],[270,190]],p2:[[215,75],[215,100],[270,100],[270,190]]};
+// débit relatif dans chaque tronçon
+const flow=k=>({feed:2,by:2-Q,up:Q,i1:Q/2,i2:Q/2,o1:Q/2,o2:Q/2,ret:Q,p1:qp()/2,p2:qp()/2})[k];
+const qp=()=>.12*(Pe+Ps)/2*(.4+.5*Q);
+const PH={},N={};for(const k in PIPES){PH[k]=0;let P=PIPES[k],s=0;for(let i=1;i<P.length;i++)s+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);N[k]={n:Math.max(3,Math.round(s/45)),s}}
+function calc(){A=$('a').value/100;B=$('b').value/100;let R2=1/(A*A),R3=.8/(B*B);Q=Math.sqrt(4/(R2+1+R3));Pe=4-Q*Q*R2;Ps=Q*Q*R3;
+ $('at').textContent=$('a').value+' %';$('bt').textContent=$('b').value+' %';
+ $('pe').textContent=Pe.toFixed(1)+' bar';$('ps').textContent=Ps.toFixed(1)+' bar';$('dp').textContent=(Pe-Ps).toFixed(1)+' bar';$('ptm').textContent=((Pe+Ps)/2).toFixed(1)+' bar';
+ $('qf').textContent=Math.round(Q*1000)+' L/h';$('qb').textContent=Math.round((2-Q)*1000)+' L/h';$('qp').textContent=Math.round(qp()*1000)+' L/h'}
+function tank(a,b,top,bot,lev,col){line([[a,lev],[b,lev],[b,bot],[a,bot],[a,lev]],col,3);line([[a,top],[a,bot],[b,bot],[b,top]],'#455a64',4)}
+function pump(x,n){dot(x,230,0,26,'#455a64');let q=pr(x,230,0);g.strokeStyle='#fff';g.lineWidth=4;for(let i=0;i<3;i++){let a=t*.2+i*2.094;g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(q[0]+19*Math.cos(a),q[1]+19*Math.sin(a));g.stroke()}label(n,x,293)}
+function valve(x,y,n,lx,ly){let q=pr(x,y,0);g.fillStyle='#c62828';g.beginPath();g.moveTo(q[0]-17,q[1]-13);g.lineTo(q[0]+17,q[1]+13);g.lineTo(q[0]+17,q[1]-13);g.lineTo(q[0]-17,q[1]+13);g.fill();label(n,x+lx,y+ly,'#c62828')}
+function gauge(x,y,n,p){line([[x,y],[x,-125]],'#455a64',4);dot(x,-145,0,26,'#455a64');dot(x,-145,0,21,'#fff');let a=Math.PI*(.75+1.5*p/4),q=pr(x,-145,0);g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(q[0]+18*Math.cos(a),q[1]+18*Math.sin(a));g.strokeStyle='#c62828';g.lineWidth=4;g.stroke();label(n,x+52,-140)}
+function filter(y,n){for(let x=50;x<=250;x+=40){let P=[];for(let i=0;i<=24;i++){let u=i/24*6.2832;P.push([x,y+32*Math.cos(u),32*Math.sin(u)])}line(P,'rgba(11,110,153,.55)',2)}
+ for(let i=0;i<8;i++){let u=i*.7854,v=32*Math.cos(u),w=32*Math.sin(u);line([[50,y+v,w],[250,y+v,w]],'rgba(11,110,153,.35)',1.5)}
+ for(let i=0;i<22;i++){let f=(PH.i1*2+i/22)%1;dot(50+200*f,y+((i*13)%40-20),(i*7)%30-15,i%3?4:6,i%3?'#1e88e5':'#8d6e63')}label(n,150,y+9)}
+function draw(){g.clearRect(0,0,900,660);
+ tank(-405,-265,120,205,140,'#8d6e63');tank(215,345,160,245,215,'#1e88e5');
+ for(const k in PIPES)line(PIPES[k],k[0]=='p'?'#90caf9':'#a7b8c6',8);
+ filter(FY[0],'F1');filter(FY[1],'F2');
+ for(const k in PIPES){let n=N[k].n;for(let i=0;i<n;i++){let q=path(PIPES[k],(PH[k]+i/n)%1),solid=k[0]!='p'&&i%3==0;dot(q[0],q[1],0,solid?6:4.5,solid?'#8d6e63':'#1e88e5')}}
+ pump(-230,'P1');pump(-120,'P2');valve(-160,110,'V1',0,-24);valve(-40,45,'V2',-38,10);valve(345,-20,'V3',0,45);
+ gauge(0,-85,'Pe',Pe);gauge(300,-85,'Ps',Ps);label(Pe.toFixed(1)+' bar',-75,-135,'#c62828');label('ΔP = '+(Pe-Ps).toFixed(1)+' bar',140,-10,'#c62828');label(Ps.toFixed(1)+' bar',395,-105,'#c62828');
+ label('Bac alim.',-340,75);thermo();label('Filtrat',280,285)}
+function temp(){let v=T.toFixed(1).replace('.',',')+' °C';$('tp').textContent=v;return v}
+function thermo(){const x=-345,y=-70;line([[-385,y+40],[x,y+40]],'#455a64',4);line([[x,y-50],[x,y+40]],'#455a64',17);line([[x,y-48],[x,y+38]],'#fff',11);line([[x,y+40-86*Math.min(1,(T-20)/25)],[x,y+40]],'#e65100',9);dot(x,y+45,0,14,'#e65100');label('TI',x+35,y-35,'#e65100');label(temp(),x+75,y+10,'#e65100')}
+function step(){t++;T+=(32+4*Q-T)*.0004;for(const k in PIPES)PH[k]=(PH[k]+flow(k)*2.2/N[k].s)%1}
+function loop(){if(run)step();draw();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry=Math.max(-.9,Math.min(.9,ry+(e.clientX-drag[0])*.006));rx=Math.max(-.3,Math.min(.8,rx-(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+$('rt').onclick=()=>{T=27;temp()};$('a').oninput=$('b').oninput=calc;$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.2;rx=.15};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+calc();loop();
+</script></body></html>

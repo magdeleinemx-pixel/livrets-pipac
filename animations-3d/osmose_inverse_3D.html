@@ -1,0 +1,63 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Osmose inverse en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+#snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}#snap{display:block}}
+</style></head><body>
+<h1>L'osmose inverse en 3D (dessalement d'eau de mer)</h1>
+<div><span class="d" style="background:#1e88e5"></span>Eau<span class="d" style="background:#f57c00"></span>Sels dissous</div>
+<canvas id="c" width="720" height="540"></canvas><img id="snap" alt="Schéma du module">
+<div class="no">
+<label>Pression appliquée : <b id="pt"></b><input id="p" type="range" min="0" max="70" value="60"></label>
+<p id="msg"></p>
+<button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l'image pour tourner.</small></p>
+</div>
+<div class="v"><div>Alimentation<b>35 g/L</b></div><div>Taux de conversion<b id="y"></b></div><div>Concentrat<b id="cc"></b></div></div>
+<h2>Ce qu'il faut retenir</h2>
+<ul>
+<li>La pompe haute pression pousse l'eau salée contre une membrane semi-perméable.</li>
+<li>L'eau traverse la membrane : c'est le <b>perméat</b>, recueilli dans le tube central.</li>
+<li>Les sels sont retenus (en grande partie) et sortent avec le <b>concentrat</b>.</li>
+<li>La pression appliquée doit dépasser la pression osmotique (environ 27 bar pour l'eau de mer).</li>
+<li>Taux de conversion = débit de perméat ÷ débit d'alimentation.</li>
+</ul>
+<p><small>Schéma simplifié : un module industriel est généralement à membrane enroulée en spirale. Valeurs indicatives.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.45,rx=.3,run=true,P=60,R=0,drag=null;
+function pr(x,y,z){let X=x*Math.cos(ry)+z*Math.sin(ry),Z=-x*Math.sin(ry)+z*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=864/(900+Z);return[360+X*k,270+Y*k*1.25,Z,k]}
+function line(pts,col,w){g.beginPath();pts.forEach((p,i)=>{let q=pr(...p);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function cyl(r,col,w){for(const x of[-210,-105,0,105,210]){let a=[];for(let i=0;i<=40;i++){let t=i/40*6.2832;a.push([x,r*Math.cos(t),r*Math.sin(t)])}line(a,col,w)}
+for(let i=0;i<10;i++){let t=i/10*6.2832,y=r*Math.cos(t),z=r*Math.sin(t);line([[-210,y,z],[210,y,z]],col,w)}}
+function label(t,x,y,z){let q=pr(x,y,z);g.font='bold 27px system-ui';g.textAlign='center';let w=g.measureText(t).width,X=Math.max(w/2+4,Math.min(716-w/2,q[0]));g.lineWidth=5;g.strokeStyle='#fff';g.strokeText(t,X,q[1]);g.fillStyle='#12263a';g.fillText(t,X,q[1])}
+const parts=[];for(let i=0;i<300;i++)parts.push(make(i,Math.random()));
+function make(i,s){return{salt:i%4==0,s,a:Math.random()*6.2832,r:45+Math.random()*40,u:Math.random(),pass:Math.random()}}
+function pos(p){let s=p.s,y=p.r*Math.cos(p.a),z=p.r*Math.sin(p.a);
+ if(s<.2){let f=s/.2;return[-340+130*f,y*f*f+(1-f)*(p.u*12-6),z*f*f]}
+ let x=-210+420*(s-.2)/.6,through=!p.salt&&p.pass<R/.75,start=.25+p.u*.3;
+ if(through&&s>start){let f=Math.min(1,(s-start)/.12),k=1-f*(1-9/p.r);if(s<.8)return[x,y*k,z*k];return[210+(s-.8)/.2*140,y*9/p.r,z*9/p.r]}
+ if(s<.8)return[x,y,z];let f=(s-.8)/.2;return[210+130*f,y*(1-f)+95*f,z*(1-f)]}
+function upd(){P=+$('p').value;R=Math.max(0,Math.min(.45,(P-27)/33*.4));$('pt').textContent=P+' bar';$('y').textContent=Math.round(R*100)+' %';
+$('cc').textContent=P?'≈ '+Math.round(35/(1-R))+' g/L':'—';
+$('msg').textContent=P==0?'Pompe arrêtée : pas de circulation.':R==0?'Pression inférieure à la pression osmotique : aucune eau douce n’est produite.':'Osmose inverse : l’eau traverse la membrane.'}
+function draw(){g.clearRect(0,0,720,540);
+ line([[-340,0,0],[-210,0,0]],'#b9c7d2',16);if(R>0)line([[210,0,0],[340,0,0]],'#bfe1fb',24);line([[210,75,0],[340,95,0]],'#ffd9b0',18);
+ cyl(100,'rgba(80,100,120,.3)',1.5);cyl(24,'rgba(11,110,153,.75)',2);
+ parts.map(p=>({p,q:pr(...pos(p))})).sort((a,b)=>b.q[2]-a.q[2]).forEach(({p,q})=>{g.beginPath();g.arc(q[0],q[1],(p.salt?7:4.5)*q[3],0,7);g.fillStyle=p.salt?'#f57c00':'#1e88e5';g.fill()});
+ label('Pompe HP : eau de mer',-260,-65,0);label('Module à membrane',0,-140,0);label('Perméat (eau douce)',290,-45,0);label('Concentrat (saumure)',250,150,0)}
+function loop(){if(run&&P>0)for(let i=0;i<parts.length;i++){let p=parts[i];p.s+=.0012+P*.000035;if(p.s>1)parts[i]=make(i,p.s-1)}draw();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry+=(e.clientX-drag[0])*.008;rx=Math.max(-1.2,Math.min(1.2,rx-(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY]};
+$('p').oninput=upd;$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.45;rx=.3};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+upd();loop();
+</script></body></html>

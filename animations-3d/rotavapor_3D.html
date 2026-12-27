@@ -1,0 +1,92 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Évaporateur rotatif en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+.snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}.snap{display:block}}
+</style></head><body>
+<h1>L’évaporateur rotatif (rotavapor) en 3D</h1>
+<div class="no"><button id="se">Solvant : éthanol</button><button id="sw">Solvant : eau</button></div>
+<canvas id="c" width="900" height="720"></canvas><img id="snap" class="snap" alt="Schéma du rotavapor">
+<p style="font-size:.9rem;margin:.4em 0"><b>1</b> Bain-marie · <b>2</b> Ballon évaporateur tournant · <b>3</b> Moteur de rotation · <b>4</b> Condenseur (serpentin d’eau froide) · <b>5</b> Ballon de recette · <b>6</b> Pompe à vide</p>
+<div class="v" style="grid-template-columns:1fr 1fr"><div>Température d’ébullition<b id="eb"></b></div><div>Température du bain<b id="bt"></b></div><div>Reste dans le ballon<b id="re"></b></div><div>Solvant récupéré<b id="rc"></b></div></div>
+<div class="no"><label>Bain-marie : <b id="bl"></b><input id="b" type="range" min="25" max="90" value="60"></label>
+<label>Vide (pression absolue) : <b id="vl"></b><input id="v" type="range" min="20" max="1013" value="175"></label>
+<label>Rotation : <b id="nl"></b><input id="n" type="range" min="0" max="200" step="10" value="100"></label>
+<p id="msg"></p>
+<button id="nw">Nouvel essai</button><button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li>Le rotavapor <b>évapore un solvant sous vide</b> pour concentrer un extrait sans trop le chauffer.</li>
+<li><b>Rotation</b> : un film mince se forme sur la paroi, la surface d’échange augmente et les bouillons violents sont limités.</li>
+<li><b>Vide</b> : la température d’ébullition baisse.</li>
+<li>Repère <b>20-40-60</b> : eau de refroidissement vers 20 °C ou moins, vapeur à 40 °C, bain à 60 °C.</li>
+<li>Pour l’éthanol à 40 °C : environ 175 mbar. Pour l’eau à 40 °C : environ 72 mbar.</li>
+<li>Arrêt : remonter le ballon, arrêter la rotation, <b>casser le vide</b>, puis couper la pompe.</li>
+<li>Sécurité : verrerie sous vide à vérifier, lunettes, solvant inflammable.</li>
+</ul>
+<p><small>Schéma de principe, pas à l’échelle. Durées fictives.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.2,rx=.2,run=true,drag=null,t=0,an=0,water=false,L=1,Rc=0,BT=60,PV=175,N=100,rate=0,dots=[];
+function pr(x,y,zz){let U=x*Math.cos(ry)+zz*Math.sin(ry),Z=-x*Math.sin(ry)+zz*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=1400/(1400+Z);return[440+U*k,390+Y*k,Z,k]}
+function line(P,col,w){g.beginPath();P.forEach((p,i)=>{let q=pr(p[0],p[1],p[2]||0);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function dot(x,y,zz,r,col){let q=pr(x,y,zz);g.beginPath();g.arc(q[0],q[1],r*q[3],0,7);g.fillStyle=col;g.fill()}
+function label(s,x,y,col){let q=pr(x,y,0);g.font='bold 32px system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,q[0],q[1]);g.fillStyle=col||'#12263a';g.fillText(s,q[0],q[1])}
+function path(P,f){let n=P.length-1,i=Math.min(n-1,Math.floor(f*n)),u=f*n-i;return[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u]}
+const R=Math.random;
+function interp(T,x){let i=1;while(i<T.length-1&&x>T[i][0])i++;const[a,u]=T[i-1],[b,v]=T[i];return u+(v-u)*(x-a)/(b-a)}
+const EB=p=>water?interp([[23,20],[42,30],[74,40],[123,50],[199,60],[312,70],[474,80],[701,90],[1013,100]],p):interp([[20,3],[59,20],[105,30],[179,40],[295,50],[470,60],[723,70],[1013,78]],p);
+// ballon évaporateur : centre et axe incliné
+const B=[-220,70],ax=[.82,-.57],nx=[.57,.82],BR=105;
+function sph(lat,lon,r){const a=Math.cos(lat)*r,b=Math.sin(lat)*Math.cos(lon)*r,cz=Math.sin(lat)*Math.sin(lon)*r;return[B[0]+ax[0]*a+nx[0]*b,B[1]+ax[1]*a+nx[1]*b,cz]}
+const VAP=[[-130,8],[-20,-70],[60,-125],[110,-190],[160,-190],[160,20]];
+function step(){t++;an+=N*.0006;const bp=EB(PV),d=BT-bp;
+ rate=L>.1&&d>5?Math.min(d,35)*(.35+N/150):0;const dv=rate*.000012;L=Math.max(.1,L-dv);if(bp>=25)Rc+=dv;
+ if(R()<rate/45)dots.push({f:0,z:R()*16-8});dots.forEach(p=>p.f+=.007);dots=dots.filter(p=>p.f<1)}
+function draw(){g.clearRect(0,0,900,720);
+ // bain-marie
+ line([[-370,70],[-345,230],[-95,230],[-70,70]],'#455a64',5);for(let y=100;y<228;y+=9){const w=(y-70)*.155;line([[-368+w,y],[-72-w,y]],'rgba('+Math.round(80+2*BT)+',130,'+Math.round(240-2*BT)+',.22)',9)}
+ line(VAP,'#cfd8dc',24);line([[160,20],[160,90]],'#cfd8dc',14);
+ // condenseur et serpentin
+ line([[125,-190],[195,-190],[195,20],[125,20],[125,-190]],'#607d8b',3);
+ let H=[];for(let i=0;i<=80;i++){const u=i*.63;H.push([160+28*Math.cos(u),10-i*2.4,28*Math.sin(u)])}line(H,'#1e88e5',5);
+ for(let k=0;k<6;k++){const q=H[Math.floor((t*.4+k*13)%80)];dot(q[0],q[1],q[2],5,'#0d47a1')}
+ // ballon de recette et pompe
+ let Q=[];for(let i=0;i<=30;i++){const u=i/30*6.2832;Q.push([160+70*Math.cos(u),160+70*Math.sin(u)])}line(Q,'#455a64',3);
+ for(let y=224;y>226-Math.min(115,Rc*130);y-=7){const w=Math.sqrt(Math.max(0,4900-(y-160)**2));line([[160-w,y],[160+w,y]],'rgba(142,36,170,.4)',7)}
+ line([[195,-30],[330,-30],[330,100]],'#b0bec5',10);dot(330,130,0,36,'#455a64');{const q=pr(330,130,0);g.strokeStyle='#fff';g.lineWidth=5;for(let i=0;i<3;i++){const a=(PV<1000?t*.25:0)+i*2.094;g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(q[0]+26*Math.cos(a),q[1]+26*Math.sin(a));g.stroke()}}
+ // liquide dans le ballon
+ const items=[],lv=B[1]+BR-2*BR*(.12+.33*L);for(let i=0;i<150;i++){const x=((i*.618)%1)*2-1,y=((i*.414)%1)*2-1,z=((i*.732)%1)*2-1;if(x*x+y*y+z*z>1)continue;const py=B[1]+y*BR*.93;if(py>lv)items.push({p:[B[0]+x*BR*.93,py+Math.sin(t*.1+i)*N*.02,z*BR*.93],r:9,col:'rgba(251,140,0,.75)'})}
+ dots.forEach(p=>{const q=path(VAP,p.f);items.push({p:[q[0],q[1],p.z],r:p.f>.8?6:7,col:p.f>.7?'#8e24aa':'#ce93d8'})});
+ items.forEach(o=>o.q=pr(...o.p));items.sort((a,b)=>b.q[2]-a.q[2]).forEach(o=>{g.beginPath();g.arc(o.q[0],o.q[1],o.r*o.q[3],0,7);g.fillStyle=o.col;g.fill()});
+ // ballon tournant
+ for(let k=0;k<8;k++){let P=[];for(let i=0;i<=24;i++)P.push(sph(i/24*3.1416,an+k*.785,BR));line(P,'rgba(69,90,100,.5)',2)}
+ for(const la of[.9,1.57,2.3]){let P=[];for(let i=0;i<=36;i++)P.push(sph(la,i/36*6.2832,BR));line(P,'rgba(69,90,100,.35)',1.5)}
+ // film mince
+ if(N>0)for(let i=0;i<26;i++){const p=sph(.5+(i%7)*.35,an+i*.9,BR-3);if(p[1]<lv)dot(p[0],p[1],p[2],5,'rgba(251,140,0,.6)')}
+ // moteur
+ const M=sph(0,0,BR+75);line([sph(0,0,BR),M],'#90a4ae',22);dot(M[0],M[1],0,32,'#263238');{const q=pr(M[0],M[1],0);g.strokeStyle='#ffca28';g.lineWidth=5;g.beginPath();g.arc(q[0],q[1],19,an,an+4);g.stroke()}
+ label('1',-390,200);label('2',-345,-10);label('3',M[0]-10,M[1]-45);label('4',230,-150);label('5',255,200);label('6',375,200);
+ label('Eau froide',160,-220,'#1565c0')}
+function ui(){const bp=EB(PV),d=BT-bp;$('eb').textContent=Math.round(bp)+' °C';$('bt').textContent=BT+' °C';$('re').textContent=Math.round(L*100)+' %';$('rc').textContent=Math.round(Rc*100)+' %';
+ $('bl').textContent=BT+' °C';$('vl').textContent=PV+' mbar';$('nl').textContent=N+' tr/min';$('se').style.opacity=water?.45:1;$('sw').style.opacity=water?1:.45;
+ $('msg').textContent=L<=.1?'Extrait concentré : remonter le ballon et casser le vide.':d<=5?'Pas d’évaporation : augmenter le vide ou la température du bain.':d>30?'Attention : risque de bouillons violents. Diminuer le vide ou le bain.':bp<25?'Vapeur trop froide pour le condenseur : le solvant part vers la pompe.':N===0?'Sans rotation : évaporation plus lente.':'Évaporation correcte : la vapeur se condense.'}
+function loop(){if(run)step();draw();ui();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry=Math.max(-1,Math.min(1,ry+(e.clientX-drag[0])*.006));rx=Math.max(-.2,Math.min(.8,rx-(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+function reset(){L=1;Rc=0;dots=[]}
+$('b').oninput=$('v').oninput=$('n').oninput=()=>{BT=+$('b').value;PV=+$('v').value;N=+$('n').value};
+$('se').onclick=()=>{water=false;PV=175;$('v').value=PV;reset()};$('sw').onclick=()=>{water=true;PV=72;$('v').value=PV;reset()};$('nw').onclick=reset;
+$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.2;rx=.2};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+for(let i=0;i<500;i++)step();loop();
+</script></body></html>

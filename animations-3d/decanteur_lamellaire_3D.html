@@ -1,0 +1,86 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Décanteur lamellaire en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+#snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}#snap{display:block}}
+</style></head><body>
+<h1>Station à décanteur lamellaire en 3D</h1>
+<canvas id="c" width="900" height="600"></canvas><img id="snap" alt="Schéma de la station">
+<p style="font-size:.9rem;margin:.4em 0"><b>1</b> Eau brute et pompe · <b>2</b> Cuve de répartition (coagulation) · <b>3</b> Floculation · <b>4</b> Décanteur lamellaire · <b>5</b> Eau clarifiée · <b>6</b> Boues<br>
+<b style="color:#8e24aa">C</b> Coagulant · <b style="color:#c62828">A</b> Acide · <b style="color:#2e7d32">B</b> Base (pompes doseuses) · <b style="color:#00695c">pH</b> sonde</p>
+<div class="no">
+<label>pH de l’eau brute : <b id="pt"></b><input id="p" type="range" min="5" max="9" step="0.1" value="8.2"></label>
+<p id="msg"></p>
+<button id="co"></button><button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li><b>Coagulation</b> : le coagulant (ex. sulfate d’aluminium) neutralise les charges des colloïdes. Agitation rapide.</li>
+<li><b>Régulation du pH</b> : une sonde mesure le pH et commande la pompe doseuse d’acide ou de base (consigne ici : environ 7).</li>
+<li><b>Floculation</b> : agitation lente, les particules s’agglomèrent en flocs.</li>
+<li><b>Décantation lamellaire</b> : les plaques inclinées (environ 60°) augmentent la surface de décantation dans un faible encombrement. L’eau monte, les boues glissent vers le bas.</li>
+<li>L’eau clarifiée est évacuée en haut ; les boues sont extraites en bas. Une filtration et une désinfection suivent généralement.</li>
+</ul>
+<p><small>Schéma de principe, pas à l’échelle. Consigne de pH et réactifs dépendent de l’eau à traiter.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.25,rx=.22,run=true,drag=null,coag=true,ph=8.2,t=0,parts=[],drops=[];
+function pr(x,y,z){let X=x*Math.cos(ry)+z*Math.sin(ry),Z=-x*Math.sin(ry)+z*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=1200/(1200+Z);return[450+X*k,320+Y*k,Z,k]}
+function line(pts,col,w,fill){g.beginPath();pts.forEach((p,i)=>{let q=pr(...p);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});if(fill){g.fillStyle=fill;g.fill()}if(w){g.strokeStyle=col;g.lineWidth=w;g.stroke()}}
+const D=55,E='rgba(50,70,90,.55)';
+function box(a,b,top,bot,water){if(water)line([[a,water,D],[b,water,D],[b,bot,D],[a,bot,D]],0,0,'rgba(100,181,246,.2)');
+ for(let z of[-D,D])line([[a,top,z],[a,bot,z],[b,bot,z],[b,top,z]],E,2);for(let x of[a,b])for(let y of[top,bot])line([[x,y,-D],[x,y,D]],E,2)}
+function agit(x,sp){let a=t*sp;line([[x,-135,0],[x,40,0]],'#455a64',4);line([[x-30*Math.cos(a),40,-30*Math.sin(a)],[x+30*Math.cos(a),40,30*Math.sin(a)]],'#455a64',7)}
+function path(p,f){let n=p.length-1,i=Math.max(0,Math.min(n-1,Math.floor(f*n))),u=f*n-i;return[p[i][0]+(p[i+1][0]-p[i][0])*u,p[i][1]+(p[i+1][1]-p[i][1])*u]}
+const MAIN=[[-390,30],[-340,65],[-270,30],[-215,30],[-160,-40],[-135,-40],[-80,40],[-20,20],[10,20],[20,85]];
+const rnd=a=>Math.random()*a*2-a;
+function add(){parts.push({dirt:Math.random()<.45,f:0,s:0,dy:rnd(12),z:rnd(40),lane:Math.random()*4|0,u:.3+Math.random()*.45,catch:Math.random()<.93})}
+// position : circuit jusqu'au décanteur, montée entre deux plaques, puis sortie ou boues
+function where(p){if(p.f<1){let q=path(MAIN,p.f);return[q[0],q[1]+p.dy,p.z]}
+ let x0=50+p.lane*40,floc=p.dirt&&coag&&p.catch,s=p.s;
+ const up=[[20,85],[x0,60],[x0+60,-45],[x0+60,-65],[270,-68],[310,-60],[360,30+p.dy]];
+ if(floc){let a=[x0+60*p.u,60-105*p.u];if(s<.35){let q=path([[20,85],[x0,60],a],s/.35);return[q[0],q[1],p.z]}
+  let q=path([a,[x0,60],[130,140],[130,185],[190,200]],(s-.35)/.65);return[q[0],q[1],p.z*(1-s)]}
+ let q=path(up,s);return[q[0],q[1],p.z]}
+function target(){return ph>7.3?'B_':''}
+function step(){t++;if(t%3==0)add();
+ for(let p of parts){if(p.f<1)p.f+=.0032;else p.s+=.0028}
+ parts=parts.filter(p=>p.s<1);
+ if(t%9==0){if(coag)drops.push({x:-245,y:-185,col:'#8e24aa'});if(ph>7.2)drops.push({x:-190,y:-185,col:'#c62828'});if(ph<6.8)drops.push({x:-135,y:-185,col:'#2e7d32'})}
+ drops.forEach(d=>{d.y+=3;d.x+=(-215-d.x)*.03});drops=drops.filter(d=>d.y<0)}
+function dot(q,r,col){g.beginPath();g.arc(q[0],q[1],r*q[3],0,7);g.fillStyle=col;g.fill()}
+function label(s,x,y,col){let q=pr(x,y,D);g.font='bold 34px system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,q[0],q[1]);g.fillStyle=col||'#12263a';g.fillText(s,q[0],q[1])}
+function draw(){g.clearRect(0,0,900,600);
+ box(-420,-340,-50,80,-20);box(-270,-160,-75,70,-45);box(-135,-20,-75,70,-45);
+ box(0,270,-95,70,-70);for(let z of[-D,D])line([[0,70,z],[130,155,z],[270,70,z]],E,2);
+ line([[0,70,D],[270,70,D],[130,155,D]],0,0,'rgba(141,110,99,.35)');
+ for(let i=0;i<5;i++){let x=30+i*40;line([[x,60,-D],[x+60,-45,-D],[x+60,-45,D],[x,60,D]],'#607d8b',2,'rgba(144,164,174,.28)');line([[x,60,D],[x,60,-D]],'#607d8b',2)}
+ box(310,420,-50,80,-30);
+ line(MAIN.slice(0,3).map(p=>[...p,0]),'#90a4ae',7);line([[270,-68,0],[310,-60,0]],'#90a4ae',9);line([[130,155,0],[130,185,0],[190,200,0]],'#8d6e63',10);
+ line([[-20,20,0],[10,20,0],[20,85,0]],'#90a4ae',7);
+ dot(pr(-340,65,0),18,'#455a64');dot(pr(-340,65,0),7,'#fff');
+ line([[-175,-105,0],[-175,10,0]],'#00897b',7);dot(pr(-175,-112,0),13,'#00897b');label('pH',-155,-115,'#00695c');
+ agit(-215,.25);agit(-78,.06);
+ let cols=['#8e24aa','#c62828','#2e7d32'],on=[coag,ph>7.2,ph<6.8];
+ [-245,-190,-135].forEach((x,i)=>{let a=x-22;line([[a,-250,0],[a+44,-250,0],[a+44,-195,0],[a,-195,0],[a,-250,0]],cols[i],3,on[i]?cols[i]+'55':'#eee');label('CAB'[i],x,-260,cols[i]);dot(pr(x,-180,0),on[i]?17+Math.sin(t*.3)*3:16,on[i]?cols[i]:'#aaa');let a0=on[i]?t*.3:0;line([[x-11*Math.cos(a0),-180-11*Math.sin(a0),0],[x+11*Math.cos(a0),-180+11*Math.sin(a0),0]],'#fff',4)});
+ for(let p of parts){let q=where(p),big=p.dirt&&coag&&(p.f>.6),r=!p.dirt?4:big?(p.f<.85?5.5:7.5):4;dot(pr(...q),r,p.dirt?'#795548':'#1e88e5')}
+ for(let d of drops)dot(pr(d.x,d.y,0),5,d.col);
+ label('1',-380,125);label('2',-215,120);label('3',-78,120);label('4',135,-115);label('5',365,125);label('6',225,205)}
+function ui(){$('pt').textContent=ph.toFixed(1);$('co').textContent=coag?'Couper le coagulant':'Remettre le coagulant';
+ let m=ph>7.2?'La régulation dose de l’acide.':ph<6.8?'La régulation dose de la base.':'pH proche de la consigne : pas de correction.';
+ $('msg').textContent=m+(coag?' Les flocs se forment et décantent sur les lamelles.':' Sans coagulant, pas de flocs : l’eau sort encore trouble.')}
+function loop(){if(run)step();draw();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry=Math.max(-1,Math.min(1,ry+(e.clientX-drag[0])*.006));rx=Math.max(-.2,Math.min(.9,rx-(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+$('p').oninput=()=>{ph=+$('p').value;ui()};$('co').onclick=()=>{coag=!coag;ui()};$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.25;rx=.22};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+for(let i=0;i<900;i++)step();ui();loop();
+</script></body></html>

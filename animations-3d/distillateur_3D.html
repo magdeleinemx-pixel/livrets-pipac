@@ -1,0 +1,90 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Distillateur en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+.snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}.snap{display:block}}
+</style></head><body>
+<h1>Le distillateur en 3D (mélange eau et éthanol)</h1>
+<div class="no"><button id="ms">Distillation simple</button><button id="mc">Colonne à plateaux</button></div>
+<p style="margin:.3em 0;font-weight:bold" id="titre"></p>
+<div><span class="d" style="background:#e65100"></span>Chauffage<span class="d" style="background:#8e24aa"></span>Éthanol<span class="d" style="background:#1e88e5"></span>Eau</div>
+<canvas id="c" width="900" height="760"></canvas><img id="snap" class="snap" alt="Schéma du distillateur">
+<p style="font-size:.9rem;margin:.4em 0"><b>1</b> Chaudière (bouilleur) · <b>2</b> Col ou colonne · <b>3</b> Thermomètre de tête · <b>4</b> Condenseur à contre-courant (eau froide) · <b>5</b> Recette (distillat)</p>
+<div class="v" style="grid-template-columns:1fr 1fr"><div>Degré dans la chaudière<b id="ab"></b></div><div>Température en tête<b id="tt"></b></div><div>Degré du distillat à l’instant<b id="ad"></b></div><div>Volume recueilli<b id="vo"></b></div></div>
+<div class="no"><label>Chauffage : <b id="pt"></b><input id="p" type="range" min="0" max="10" value="6"></label>
+<label id="lr">Reflux : <b id="rt"></b><input id="rf" type="range" min="1" max="10" value="5"></label>
+<p id="msg"></p>
+<button id="nw">Nouvelle charge</button><button id="pa">Pause</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li>La distillation sépare des liquides grâce à leurs <b>températures d’ébullition</b> différentes : éthanol 78 °C, eau 100 °C.</li>
+<li>La vapeur est <b>plus riche en éthanol</b> que le liquide qui bout.</li>
+<li>Le <b>condenseur</b> retransforme la vapeur en liquide : l’eau froide circule à contre-courant.</li>
+<li><b>Colonne à plateaux</b> : chaque plateau refait une évaporation et une condensation. Le <b>reflux</b> augmente le degré mais ralentit la production.</li>
+<li>On ne dépasse pas environ <b>97 % vol</b> par distillation ordinaire (azéotrope).</li>
+<li>Sécurité : vapeurs inflammables, pas de flamme nue, ventiler. La distillation d’alcool est réglementée.</li>
+</ul>
+<p><small>Schéma de principe, pas à l’échelle. Valeurs et durées fictives.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.25,rx=.2,run=true,drag=null,t=0,col=false,W=10,Vd=0,P=6,RF=5,Tp=25,dots=[],ad=0;
+function pr(x,y,zz){let U=x*Math.cos(ry)+zz*Math.sin(ry),Z=-x*Math.sin(ry)+zz*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=1400/(1400+Z);return[420+U*k,410+Y*k,Z,k]}
+function line(P,col,w){g.beginPath();P.forEach((p,i)=>{let q=pr(p[0],p[1],p[2]||0);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function dot(x,y,zz,r,col){let q=pr(x,y,zz);g.beginPath();g.arc(q[0],q[1],r*q[3],0,7);g.fillStyle=col;g.fill()}
+function label(s,x,y,col){let q=pr(x,y,0);g.font='bold 32px system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,q[0],q[1]);g.fillStyle=col||'#12263a';g.fillText(s,q[0],q[1])}
+function path(P,f){let n=P.length-1,i=Math.min(n-1,Math.floor(f*n)),u=f*n-i;return[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u]}
+const R=Math.random;
+function ring(x,y,r,cl,w){let Q=[];for(let i=0;i<=36;i++){let u=i/36*6.2832;Q.push([x+r*Math.cos(u),y,r*Math.sin(u)])}line(Q,cl,w)}
+function interp(T,x){let i=1;while(i<T.length-1&&x>T[i][0])i++;const[a,u]=T[i-1],[b,v]=T[i];return u+(v-u)*(x-a)/(b-a)}
+const VAP=a=>interp([[0,0],[2,18],[5,38],[10,55],[20,70],[50,80]],a),EB=a=>interp([[0,100],[2,98],[5,96],[10,93],[20,88],[50,83]],a);
+const PIPE=()=>col?[[-200,40],[-200,-300],[30,-300],[120,-260],[200,-160],[200,20],[270,70],[270,150]]:[[-200,40],[-200,-80],[-150,-130],[-40,-130],[120,-90],[200,-20],[200,70],[270,110],[270,150]];
+const COND=()=>col?[[120,-260],[200,-160],[200,20]]:[[-40,-130],[120,-90],[200,-20]];
+function step(){t++;const bp=EB(W);Tp+=((P?bp:25)-Tp)*(P?.004*P/5:.001);
+ const boil=P>0&&Tp>bp-1.5&&W>.3;
+ const y=VAP(W);ad=W<=.3?0:col?Math.min(95,y+(95-y)*(.5+.045*RF)*Math.min(1,y/30)):y;
+ const rate=boil?P*(col?1.15-RF*.09:1):0;
+ if(rate){const dv=rate*.0018;Vd+=dv;W=Math.max(.3,W-dv*ad*.004);if(R()<rate/14)dots.push({f:0,e:R()*100<ad,back:col&&R()<RF/14,a:R()*6.28})}
+ dots.forEach(d=>d.f+=.005+P*.0003);dots=dots.filter(d=>d.f<(d.back?.45:1))}
+function draw(){g.clearRect(0,0,900,760);const P_=PIPE();
+ line(P_,'#cfd8dc',22);
+ // condenseur : manchon d'eau froide, entrée en bas, sortie en haut
+ const C=COND();line(C,'rgba(33,150,243,.3)',56);const top=C[0],bot=C[2];line([[bot[0],bot[1]],[bot[0]+90,bot[1]]],'#1565c0',8);line([[top[0],top[1]],[top[0]+40,top[1]-50]],'#64b5f6',8);
+ for(let k=0;k<8;k++){const q=path([C[2],C[1],C[0]],(t*.006+k/8)%1);dot(q[0],q[1]+20,0,5,'#1565c0')}
+ if(col){for(const x of[-255,-145])line([[x,40],[x,-270]],'#455a64',4);for(let k=0;k<5;k++){const y=-10-k*55;ring(-200,y,55,'#607d8b',3);line([[-250,y],[-150,y]],'#90a4ae',4)}}
+ // chaudière
+ ring(-200,200,120,'#455a64',3);ring(-200,60,120,'#455a64',3);ring(-200,40,40,'#455a64',3);
+ for(let i=0;i<10;i++){const u=i*.628,C_=Math.cos(u),S=Math.sin(u);line([[-200+120*C_,200,120*S],[-200+120*C_,60,120*S],[-200+40*C_,40,40*S]],'rgba(70,90,110,.45)',2)}
+ const items=[];for(let i=0;i<110;i++){const a=i*2.4,d=110*Math.sqrt((i*.618)%1),h=(i*.37+t*.002*P)%1;items.push({p:[-200+d*Math.cos(a),195-110*h,d*Math.sin(a)],r:6,col:(i*7)%100<W?'#8e24aa':'#90caf9'})}
+ dots.forEach(d=>{let q;if(d.back&&d.f>.25){const u=(d.f-.25)/.2;q=[-200+30*Math.cos(d.a),-270+310*u]}else q=path(P_,d.f);items.push({p:[q[0],q[1],0],r:d.f>.65?6:8,col:d.e?'#8e24aa':'#1e88e5'})});
+ items.forEach(o=>o.q=pr(...o.p));items.sort((a,b)=>b.q[2]-a.q[2]).forEach(o=>{g.beginPath();g.arc(o.q[0],o.q[1],o.r*o.q[3],0,7);g.fillStyle=o.col;g.fill()});
+ for(let k=0;k<7;k++){const x=-290+k*30,h=P*(3+1.2*Math.sin(t*.3+k*2));if(P)line([[x,245],[x+8,245-h],[x+16,245]],'#e65100',5)}
+ line([[-310,250],[-90,250]],'#bf360c',10);
+ // recette
+ line([[230,150],[230,260],[320,260],[320,150]],'#455a64',4);const lv=255-Math.min(95,Vd*9);for(let y=255;y>lv;y-=8)line([[235,y],[315,y]],'rgba(142,36,170,.4)',8);
+ // thermomètre de tête
+ const ty=col?-300:-130;line([[-170,ty],[-130,ty-55]],'#00695c',6);dot(-125,ty-62,0,19,'#00695c');
+ label('1',-355,130);label('2',-285,col?-130:-60);label('3',-85,ty-55,'#00695c');label('4',col?130:60,col?-190:-145);label('5',355,215);
+ label('Eau froide',col?300:330,col?65:30,'#1565c0');label('Chauffage',-200,300,'#e65100')}
+function ui(){$('ab').textContent=W.toFixed(1).replace('.',',')+' % vol';$('tt').textContent=Math.round(Tp<EB(W)-1.5?Tp:col?78+(95-ad)*.15:EB(W))+' °C';
+ $('ad').textContent=Vd&&P&&W>.3&&Tp>EB(W)-1.5?Math.round(ad)+' % vol':'—';$('vo').textContent=Vd.toFixed(1).replace('.',',')+' L';
+ $('pt').textContent=P+' / 10';$('rt').textContent=RF+' / 10';$('lr').style.display=col?'':'none';
+ $('ms').style.opacity=col?.45:1;$('mc').style.opacity=col?1:.45;$('titre').textContent=col?'Rectification : la colonne enrichit la vapeur plateau après plateau.':'Distillation simple : une seule évaporation puis condensation.';
+ $('msg').textContent=!P?'Chauffage coupé.':W<=.3?'Il ne reste presque plus d’alcool : couper le chauffage.':Tp<EB(W)-1.5?'Montée en température.':'Ébullition : la vapeur monte puis se condense.'}
+function loop(){if(run)step();draw();ui();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry=Math.max(-1,Math.min(1,ry+(e.clientX-drag[0])*.006));rx=Math.max(-.2,Math.min(.8,rx-(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+function reset(){W=10;Vd=0;Tp=25;dots=[]}
+$('p').oninput=$('rf').oninput=()=>{P=+$('p').value;RF=+$('rf').value};$('ms').onclick=()=>{col=false;reset()};$('mc').onclick=()=>{col=true;reset()};$('nw').onclick=reset;
+$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('r').onclick=()=>{ry=-.25;rx=.2};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+for(let i=0;i<1500;i++)step();loop();
+</script></body></html>

@@ -1,0 +1,95 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Échangeurs d’ions en 3D</title>
+<style>
+body{margin:auto;padding:12px 16px;font:16px/1.45 system-ui,sans-serif;background:#f3f7fa;color:#12263a;max-width:800px}
+h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.1rem}
+canvas{width:100%;background:#fff;border:1px solid #cbd8e2;border-radius:10px;touch-action:none}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#0b6e99;color:#fff;margin:4px 4px 4px 0}
+input{width:100%}.v{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.v div{background:#fff;border:1px solid #cbd8e2;border-radius:8px;padding:6px;font-size:.85rem}.v b{display:block;font-size:1.15rem}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px}
+#snap,.snap{display:none;width:100%}
+@media print{body{background:#fff;font-size:12pt}canvas,.no{display:none}#snap,.snap{display:block}}
+</style></head><body>
+<h1>Échangeurs d’ions en 3D (déminéralisation de l’eau)</h1>
+<div id="leg"></div>
+<h2 style="margin:.6em 0 .2em">Zoom : une bille de résine fixe un ion</h2>
+<canvas id="z" width="720" height="380"></canvas><img id="snapz" class="snap" alt="Zoom sur les billes de résine">
+<h2 style="margin:.6em 0 .2em">Les deux colonnes</h2>
+<p style="margin:.2em 0;font-size:.9rem">Une bille <b>pâle</b> est libre. Elle prend la <b>couleur de l’ion</b> qu’elle a fixé.</p>
+<canvas id="c" width="720" height="700"></canvas><img id="snap" alt="Schéma des deux colonnes">
+<div class="no"><p id="msg"></p>
+<button id="pa">Pause</button><button id="rg">Régénérer les résines</button><button id="r">Vue de départ</button><button id="pr">Imprimer / PDF</button>
+<p><small>Glisse le doigt sur l’image pour tourner.</small></p></div>
+<div class="v" style="grid-template-columns:1fr 1fr"><div>Résine cationique saturée<b id="s1"></b></div><div>Résine anionique saturée<b id="s2"></b></div></div>
+<h2>Ce qu’il faut retenir</h2>
+<ul>
+<li><b>Résine cationique</b> (forme H⁺) : elle fixe Ca²⁺, Mg²⁺, Na⁺ et libère des H⁺.<br>2 R–H + Ca²⁺ → R₂–Ca + 2 H⁺</li>
+<li><b>Résine anionique</b> (forme OH⁻) : elle fixe Cl⁻, SO₄²⁻, HCO₃⁻ et libère des OH⁻.<br>R–OH + Cl⁻ → R–Cl + OH⁻</li>
+<li>H⁺ + OH⁻ → H₂O : on obtient une eau déminéralisée.</li>
+<li>Résine saturée : elle ne retient plus les ions, il faut la <b>régénérer</b>.</li>
+<li>Régénération : acide (HCl) pour la cationique, soude (NaOH) pour l’anionique. EPI obligatoires ; les effluents sont à neutraliser.</li>
+</ul>
+<p><small>Schéma simplifié : tailles, quantités et vitesses ne sont pas à l’échelle.</small></p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let ry=-.3,rx=.2,run=true,drag=null,regen=0,used=[0,0],parts=[],t=0;const CAP=[44,44],X=[-150,150];
+const T={'Ca²⁺':['#e65100',2],'Mg²⁺':['#8e24aa',2],'Na⁺':['#f9a825',1],'Cl⁻':['#2e7d32',-1],'SO₄²⁻':['#795548',-2],'HCO₃⁻':['#546e7a',-1],'H⁺':['#e53935',1],'OH⁻':['#1565c0',-1],'H₂O':['#4fc3f7',0]};
+$('leg').innerHTML=Object.entries(T).map(([n,v])=>'<span class="d" style="background:'+v[0]+'"></span>'+n).join('');
+function pr(x,y,z){let X=x*Math.cos(ry)+z*Math.sin(ry),Z=-x*Math.sin(ry)+z*Math.cos(ry),Y=y*Math.cos(rx)-Z*Math.sin(rx);Z=y*Math.sin(rx)+Z*Math.cos(rx);let k=900/(900+Z);return[360+X*k,340+Y*k,Z,k]}
+function line(pts,col,w){g.beginPath();pts.forEach((p,i)=>{let q=pr(...p);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function ring(x,y,r,col){let a=[];for(let i=0;i<=40;i++){let u=i/40*6.2832;a.push([x+r*Math.cos(u),y,r*Math.sin(u)])}line(a,col,1.5)}
+const beads=[[],[]];for(let k=0;k<2;k++)for(let i=0;i<44;i++){let a=i*2.4,d=72*Math.sqrt((i*.618)%1),y=-140+280*i/43;beads[k].push({dx:d*Math.cos(a),dz:d*Math.sin(a),y,f:(1+(y+150)/300)/3,held:null,busy:false})}
+function path(pts,f){let n=pts.length-1,i=Math.min(n-1,Math.floor(f*n)),u=f*n-i;return pts[i].map((v,j)=>v+(pts[i+1][j]-v)*u)}
+function add(n,k,f){parts.push({n,k,f,dx:Math.random()*100-50,dz:Math.random()*100-50})}
+// k = colonne ; f : 0 en haut, 1 en bas
+function where(p){let x=X[p.k]+p.dx,z=p.dz;return path([[X[p.k],-215,0],[x,-150,z],[x,150,z],[X[p.k],215,0]],p.f)}
+function clear(){beads.flat().forEach(b=>{b.held=null;b.busy=false});used=[0,0]}
+function step(){t++;
+ if(regen){regen--;if(regen%5==0){add('H⁺',0,0);add('OH⁻',1,0)}
+  // les billes relâchent leurs ions, de haut en bas
+  if(regen%7==0)for(let k=0;k<2;k++){let b=beads[k].find(b=>b.held);if(b){parts.push({n:b.held,k,f:b.f,dx:b.dx,dz:b.dz,out:true});b.held=null;b.busy=false;used[k]--}}
+  if(!regen){parts=[];clear()}}
+ else if(t%36==0){let c1=['Ca²⁺','Mg²⁺','Na⁺'],a=['Cl⁻','SO₄²⁻','HCO₃⁻'];add(c1[Math.random()*3|0],0,0);add(a[Math.random()*3|0],0,0)}
+ let born=[];
+ for(let p of parts){let q=T[p.n][1],k=p.k;p.f+=.0028;
+  if(!regen&&!p.tried&&p.f>.3&&(k==0?q>0&&p.n!='H⁺':q<0&&p.n!='OH⁻')){p.tried=true;
+   let free=beads[k].filter(b=>!b.busy);if(free.length>=Math.abs(q)){p.to=free.slice(0,Math.abs(q));p.to.forEach(b=>b.busy=true)}}
+  if(p.to){let b=p.to[0];p.dx+=(b.dx-p.dx)*.08;p.dz+=(b.dz-p.dz)*.08;
+   if(p.f>=b.f){p.gone=true;p.to.forEach(b=>{b.held=p.n;used[k]++;born.push({n:k?'OH⁻':'H⁺',k,f:b.f,dx:b.dx+25,dz:b.dz})})}}
+  if(p.f>1&&k==0&&!regen&&!p.out){p.k=1;p.f=0;p.tried=false}}
+ parts=parts.filter(p=>!p.gone&&p.f<=1).concat(born);
+ // H+ + OH- -> H2O en sortie de la colonne anionique
+ let h=parts.filter(p=>p.k==1&&p.n=='H⁺'&&p.f>.6),o=parts.filter(p=>p.k==1&&p.n=='OH⁻'&&p.f>.6);
+ if(!regen)for(let i=0;i<Math.min(h.length,o.length);i++){h[i].n='H₂O';o[i].gone=true}
+ parts=parts.filter(p=>!p.gone)}
+function label(s,x,y,z,col){let q=pr(x,y,z);g.font='bold 25px system-ui';g.textAlign='center';let w=g.measureText(s).width,a=Math.max(w/2+4,Math.min(716-w/2,q[0]));g.lineWidth=5;g.strokeStyle='#fff';g.strokeText(s,a,q[1]);g.fillStyle=col||'#12263a';g.fillText(s,a,q[1])}
+function draw(){g.clearRect(0,0,720,700);
+ line([[-150,-215,0],[-150,-165,0]],'#b9c7d2',14);line([[-150,165,0],[-150,215,0],[0,215,0],[0,-215,0],[150,-215,0],[150,-165,0]],'#b9c7d2',8);line([[150,165,0],[150,225,0]],'#bfe1fb',14);
+ let items=[];beads.forEach((col,k)=>col.forEach(b=>items.push({q:pr(X[k]+b.dx,b.y,b.dz),r:15,col:b.held?T[b.held][0]:k?'rgba(100,181,246,.3)':'rgba(255,138,128,.35)',held:b.held})));
+ parts.forEach(p=>items.push({q:pr(...where(p)),r:8,col:T[p.n][0]}));
+ items.sort((a,b)=>b.q[2]-a.q[2]).forEach(o=>{g.beginPath();g.arc(o.q[0],o.q[1],o.r*o.q[3],0,7);g.fillStyle=o.col;g.fill();if(o.held){g.lineWidth=3;g.strokeStyle='#222';g.stroke()}});
+ for(const x of X){for(const y of[-165,0,165])ring(x,y,90,'rgba(60,80,100,.45)');for(let i=0;i<8;i++){let u=i*.7854;line([[x+90*Math.cos(u),-165,90*Math.sin(u)],[x+90*Math.cos(u),165,90*Math.sin(u)]],'rgba(60,80,100,.2)',1.5)}}
+ label(regen?'HCl':'Eau brute',-150,-240,0);label(regen?'NaOH':'',150,-240,0);label('Cationique',-150,265,0,'#b71c1c');label(regen?'Rinçage':'Eau traitée',160,305,0,'#0d47a1');label('Anionique',160,265,0,'#0d47a1')}
+const z=$('z').getContext('2d');let zt=0;
+function ball(x,y,r,col,txt){z.beginPath();z.arc(x,y,r,0,7);z.fillStyle=col;z.fill();z.fillStyle='#fff';z.font='bold '+(r>20?24:18)+'px system-ui';z.textAlign='center';z.textBaseline='middle';z.fillText(txt,x,y)}
+function zoom(){if(run)zt=(zt+1)%480;z.clearRect(0,0,720,380);
+ const e=v=>Math.max(0,Math.min(1,v)),a=e((zt-40)/140),b=e((zt-200)/160);
+ [[180,'#ef9a9a','#b71c1c','Ca²⁺','H⁺','#e53935','Résine cationique','−'],[540,'#90caf9','#0d47a1','SO₄²⁻','OH⁻','#1565c0','Résine anionique','+']].forEach(([x,fill,ink,ion,out,oc,name,sg])=>{
+  const gr=z.createRadialGradient(x-30,170,10,x,200,100);gr.addColorStop(0,'#fff');gr.addColorStop(1,fill);z.beginPath();z.arc(x,210,95,0,7);z.fillStyle=gr;z.fill();
+  for(const d of[-45,45])ball(x+d,142+Math.abs(d)*.1,14,ink,sg);
+  // les 2 ions partent quand l'ion de l'eau arrive sur les sites
+  for(const d of[-1,1])ball(x+d*(45+b*105),112-b*40+(b*(1-b))*-40,19,oc,out);
+  ball(x,30+a*72,32,T[ion][0],ion);
+  z.fillStyle=ink;z.font='bold 26px system-ui';z.fillText(name,x,335)});
+ z.fillStyle='#12263a';z.font='bold 24px system-ui';z.fillText(zt<200?'1. L’ion approche de la bille':zt<360?'2. Il se fixe, 2 ions sont libérés':'3. L’ion reste retenu sur la résine',360,365)}
+function ui(){$('s1').textContent=Math.round(used[0]/CAP[0]*100)+' %';$('s2').textContent=Math.round(used[1]/CAP[1]*100)+' %';
+ $('msg').textContent=regen?'Régénération : H⁺ (acide) et OH⁻ (soude) remettent les résines en état.':used[0]>=CAP[0]-1?'Résine cationique saturée : des cations passent. Il faut régénérer.':used[1]>=CAP[1]-1?'Résine anionique saturée : des anions passent. Il faut régénérer.':'Production : les ions sont échangés contre H⁺ et OH⁻.'}
+function loop(){if(run)step();draw();zoom();ui();requestAnimationFrame(loop)}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry+=(e.clientX-drag[0])*.008;rx=Math.max(-1.2,Math.min(1.2,rx-(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY]};
+$('pa').onclick=()=>{run=!run;$('pa').textContent=run?'Pause':'Reprendre'};$('rg').onclick=()=>{if(!regen){regen=420;parts=[];beads.flat().forEach(b=>b.busy=!!b.held);run=true;$('pa').textContent='Pause'}};$('r').onclick=()=>{ry=-.3;rx=.2};
+onbeforeprint=()=>{draw();$('snap').src=c.toDataURL();$('snapz').src=$('z').toDataURL()};$('pr').onclick=()=>{onbeforeprint();setTimeout(print,200)};
+for(let i=0;i<420;i++)step();loop();
+</script></body></html>
